@@ -86,7 +86,7 @@ This project solves that problem by providing a custom ArgoCD repo-server image 
 ```bash
 cd docker
 docker build \
-  --build-arg ARGOCD_VERSION=v3.6.4 \
+  --build-arg ARGOCD_VERSION=v3.6.6 \
   -t ghcr.io/steled/argocd-transcrypt-plugin:v1.4.0 \
   .
 docker push ghcr.io/steled/argocd-transcrypt-plugin:v1.4.0

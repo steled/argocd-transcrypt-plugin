@@ -89,8 +89,6 @@ jobs:
           load: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
           build-args: |
             ARGOCD_VERSION=${{ steps.version.outputs.ARGOCD_VERSION }}
             PLUGIN_VERSION=${{ steps.version.outputs.VERSION }}
@@ -147,7 +145,6 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
           build-args: |
             ARGOCD_VERSION=${{ steps.version.outputs.ARGOCD_VERSION }}
             PLUGIN_VERSION=${{ steps.version.outputs.VERSION }}

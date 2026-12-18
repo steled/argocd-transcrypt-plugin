@@ -65,8 +65,6 @@ jobs:
           push: false
           load: true
           tags: argocd-transcrypt-plugin:test
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
           build-args: |
             ARGOCD_VERSION=v3.6.6
       
@@ -95,7 +93,6 @@ jobs:
           push: false
           load: true
           tags: argocd-transcrypt-plugin:test
-          cache-from: type=gha
           build-args: |
             ARGOCD_VERSION=v3.6.6
       

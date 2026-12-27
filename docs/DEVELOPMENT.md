@@ -634,7 +634,7 @@ git pull origin main
 # - If commit includes "BREAKING CHANGE:", MAJOR version bump
 
 # 3. CI/CD workflow:
-#    a. A tag (e.g., v1.2.0) is pushed or release.yaml is dispatched
+#    a. A tag (e.g., v1.2.0) is pushed or release.yml is run
 #    b. Builds Docker image with version tag
 #    c. Runs unit and integration tests
 #    d. Pushes to ghcr.io/steled/argocd-transcrypt-plugin

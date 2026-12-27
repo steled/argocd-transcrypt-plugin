@@ -4,62 +4,25 @@ This directory contains the CI/CD workflows for the ArgoCD Transcrypt Plugin.
 
 ## Workflows Overview
 
-### 1. Test Workflow (`test.yaml`)
-**Trigger:** Pull requests and pushes to `main`
+The reusable parts live in [steled/github-workflows](https://github.com/steled/github-workflows).
 
-**Purpose:** Validates code quality and functionality
+### 1. CI (`ci.yml`)
+**Trigger:** Pull requests, pushes to `main`, and before every release
 
-**Jobs:**
-- **lint**: Runs hadolint (Dockerfile) and shellcheck (shell scripts)
-- **build**: Builds Docker image and tests basic functionality
-- **test**: Runs unit tests and integration tests with Kind
+**Jobs:** lint (hadolint, shellcheck), build (image and basic checks), test (unit and Kind integration tests). Skipped if no relevant file changed.
 
-**Job Dependencies:**
-```
-lint (runs first)
-  ├─> build (after lint)
-  └─> test (after lint + build)
-```
+### 2. Release (`release.yml`)
+**Trigger:** Merged PRs with the `dependencies` label, git tags matching `v*`, manual run
 
-### 2. Release Workflow (`release.yaml`)
-**Trigger:** Git tags matching `v*` (e.g., `v1.0.0`)
+1. For a merged PR: compare `ARGOCD_VERSION` and `TRANSCRYPT_VERSION` with the latest tag; stop if unchanged
+2. Run the CI on exactly that commit
+3. Create the next **minor** tag (e.g. v1.2.3 → v1.3.0); no tag if the CI fails
+4. Build, test and push the image to `ghcr.io/steled/argocd-transcrypt-plugin`, create the GitHub release and open a PR that updates the version references
 
-**Purpose:** Builds, tests, and publishes releases
+**Why a minor version?** Argo CD updates add compatibility without breaking existing functionality.
 
-**Steps:**
-1. Builds Docker image
-2. Runs all tests (unit + integration)
-3. Pushes image to `ghcr.io/steled/argocd-transcrypt-plugin`
-4. Creates GitHub release
-
-### 3. Auto-Release Workflow (`auto-release.yaml`)
-**Trigger:** Merged PRs with `dependencies` label
-
-**Purpose:** Automatically creates releases when ArgoCD version is updated by Renovate
-
-**Logic:**
-1. Checks if merged PR updated `ARG ARGOCD_VERSION` in Dockerfile
-2. If yes:
-   - Increments minor version (e.g., v1.2.3 → v1.3.0)
-   - Creates annotated git tag
-   - Pushes tag (triggers `release.yaml`)
-3. If no: Does nothing
-
-**Why Minor Version?**
-ArgoCD version updates are considered **minor** releases because they:
-- Add compatibility with new ArgoCD features
-- Don't break existing functionality
-- Follow semantic versioning for dependencies
-
-### 4. Commitlint Workflow (`commitlint.yaml`)
-**Trigger:** Pull requests
-
-**Purpose:** Enforces Conventional Commits standard
-
-**Rules:**
-- Commit messages must follow format: `<type>(<scope>): <subject>`
-- Types: `feat`, `fix`, `docs`, `chore`, `test`, `refactor`, etc.
-- Validated by `commitlint.yaml` on every pull request
+### 3. Commitlint (`commitlint.yml`)
+**Trigger:** Pull requests, enforces Conventional Commits.
 
 ## Dependency Update Process
 
@@ -90,19 +53,11 @@ ArgoCD version updates are considered **minor** releases because they:
 └─────────────────────────────────────────────────────────────────┘
                               ↓
 ┌─────────────────────────────────────────────────────────────────┐
-│ 5. Auto-Release workflow triggers (PR merged + dependencies)    │
-│    - Detects ArgoCD version change                              │
-│    - Calculates next version (minor bump)                       │
-│    - Creates git tag (e.g., v1.3.0)                             │
-│    - Pushes tag to repository                                   │
-└─────────────────────────────────────────────────────────────────┘
-                              ↓
-┌─────────────────────────────────────────────────────────────────┐
-│ 6. Release workflow triggers (on tag push)                      │
-│    - Builds Docker image                                        │
-│    - Runs tests                                                 │
-│    - Pushes to container registry                               │
-│    - Creates GitHub release                                     │
+│ 5. Release workflow (PR merged + dependencies label)            │
+│    - Detects the version change                                 │
+│    - Runs the CI                                                │
+│    - Creates and pushes the git tag                             │
+│    - Builds, tests, pushes and creates the GitHub release       │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -110,9 +65,9 @@ ArgoCD version updates are considered **minor** releases because they:
 
 Configure these secrets in repository settings:
 
-- `RENOVATE_TOKEN`: Personal access token of the Renovate bot (used by `renovate.yaml`)
+- `RENOVATE_TOKEN`: Personal access token of the Renovate bot (used by `renovate.yml` and for the version reference PR)
 
-`GITHUB_TOKEN` is provided automatically and is used for the GHCR login, tags, releases and for dispatching `release.yaml` from `auto-release.yaml` (workflow dispatches are the one exception to the rule that `GITHUB_TOKEN` events do not trigger workflows).
+`GITHUB_TOKEN` is provided automatically and is used for the GHCR login, tags and releases.
 
 ## Manual Release Process
 
@@ -128,7 +83,7 @@ git push origin v1.0.0
 
 ## Troubleshooting
 
-### Auto-release not triggering
+### No release after a dependency PR
 **Check:**
 1. PR has `dependencies` label
 2. PR was merged (not closed without merge)

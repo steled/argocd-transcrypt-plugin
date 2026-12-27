@@ -146,13 +146,13 @@ docker build -t argocd-transcrypt-plugin:test docker/
 
 These tests are automatically run in GitHub Actions:
 
-- **test.yaml**: Runs on PR and push to main
+- **ci.yml**: Runs on PR, push to main and before every release
   - Builds Docker image
   - Runs unit tests
   - Runs integration tests
   - Lints code
 
-- **release.yaml**: Runs on tag push
+- **release.yml**: Runs for a new version
   - Runs all tests before releasing
 
 ## Writing New Tests

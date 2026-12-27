@@ -1,6 +1,6 @@
 # ArgoCD Transcrypt Plugin
 
-[![Build Status](https://img.shields.io/github/actions/workflow/status/steled/argocd-transcrypt-plugin/release.yaml?branch=main)](https://github.com/steled/argocd-transcrypt-plugin/actions)
+[![Build Status](https://img.shields.io/github/actions/workflow/status/steled/argocd-transcrypt-plugin/ci.yml?branch=main)](https://github.com/steled/argocd-transcrypt-plugin/actions)
 [![Version](https://img.shields.io/github/v/release/steled/argocd-transcrypt-plugin)](https://github.com/steled/argocd-transcrypt-plugin/releases)
 [![License](https://img.shields.io/github/license/steled/argocd-transcrypt-plugin)](https://github.com/steled/argocd-transcrypt-plugin/blob/main/LICENSE)
 
@@ -237,12 +237,10 @@ For single-source applications (e.g., Helm chart from registry with inline value
 .
 ├── .github/
 │   ├── workflows/
-│   │   ├── release.yaml         # Build, test, and release pipeline
-│   │   ├── auto-release.yaml    # Tag + release after ArgoCD updates
-│   │   ├── test.yaml            # PR validation and testing
-│   │   ├── commitlint.yaml      # Enforce conventional commits
-│   │   └── renovate.yaml        # Self-hosted Renovate
-│   ├── renovate-config.json     # Renovate runner configuration
+│   │   ├── release.yml          # Version check, tests, tag and release
+│   │   ├── ci.yml               # PR validation and testing
+│   │   ├── commitlint.yml       # Enforce conventional commits
+│   │   └── renovate.yml         # Self-hosted Renovate
 │   └── CODEOWNERS
 ├── renovate.json                # Renovate rules for dependency updates
 ├── docker/

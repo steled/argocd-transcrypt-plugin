@@ -1,6 +1,12 @@
-name: 📦 Release
+name: 🚀 Release
 
+# Merged dependency PR with a new Argo CD or transcrypt version: test, tag, release.
+# Pushed tags and manual runs are tested before the release too.
 on:
+  pull_request:
+    types: [closed]
+    branches:
+      - main
   push:
     tags:
       - 'v*'
@@ -12,39 +18,172 @@ on:
         type: string
 
 permissions:
-  contents: write
-  packages: write
-  pull-requests: write
+  contents: read
+
+# Serialize runs so that two dependency PRs merged in quick succession cannot
+# compute the same next version.
+concurrency:
+  group: release-${{ github.event_name == 'pull_request' && (github.event.pull_request.merged && contains(github.event.pull_request.labels.*.name, 'dependencies') && 'auto' || github.run_id) || inputs.tag || github.ref }}
+  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
-  release:
-    name: Release
+  check:
+    name: check
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.merged == true &&
+      contains(github.event.pull_request.labels.*.name, 'dependencies')
     runs-on: ubuntu-latest
-    
+    outputs:
+      next-version: ${{ steps.next_version.outputs.next_version }}
+      argocd-version: ${{ steps.check.outputs.new_version }}
+      transcrypt-version: ${{ steps.check.outputs.new_transcrypt }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+      
+      - name: Check if ArgoCD or transcrypt version was updated
+        id: check
+        run: |
+          # Current versions from the Dockerfile on main
+          CURRENT_VERSION=$(grep "ARG ARGOCD_VERSION=" docker/Dockerfile | cut -d'=' -f2)
+          CURRENT_TRANSCRYPT=$(grep "ARG TRANSCRYPT_VERSION=" docker/Dockerfile | cut -d'=' -f2)
+
+          # Get latest release tag
+          LATEST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+
+          if [ -z "$LATEST_TAG" ]; then
+            echo "No previous tag found, treating as first release"
+            ARGOCD_UPDATED=true
+            LATEST_TAG="v0.0.0"
+          else
+            # Compare versions in the Dockerfile at last tag vs. current
+            PREVIOUS_VERSION=$(git show "$LATEST_TAG:docker/Dockerfile" | grep "ARG ARGOCD_VERSION=" | cut -d'=' -f2)
+            PREVIOUS_TRANSCRYPT=$(git show "$LATEST_TAG:docker/Dockerfile" | grep "ARG TRANSCRYPT_VERSION=" | cut -d'=' -f2)
+            if [ "$CURRENT_VERSION" != "$PREVIOUS_VERSION" ] || [ "$CURRENT_TRANSCRYPT" != "$PREVIOUS_TRANSCRYPT" ]; then
+              ARGOCD_UPDATED=true
+              echo "✅ ArgoCD: $PREVIOUS_VERSION → $CURRENT_VERSION, transcrypt: $PREVIOUS_TRANSCRYPT → $CURRENT_TRANSCRYPT"
+            else
+              ARGOCD_UPDATED=false
+              echo "ℹ️  Versions unchanged (ArgoCD $CURRENT_VERSION, transcrypt $CURRENT_TRANSCRYPT)"
+            fi
+          fi
+
+          echo "argocd_updated=$ARGOCD_UPDATED" >> $GITHUB_OUTPUT
+          echo "new_version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
+          echo "new_transcrypt=$CURRENT_TRANSCRYPT" >> $GITHUB_OUTPUT
+          echo "latest_tag=$LATEST_TAG" >> $GITHUB_OUTPUT
+
+      - name: Calculate next version
+        id: next_version
+        if: steps.check.outputs.argocd_updated == 'true'
+        run: |
+          LATEST_TAG="${{ steps.check.outputs.latest_tag }}"
+          
+          # Remove 'v' prefix and split version
+          VERSION=${LATEST_TAG#v}
+          IFS='.' read -r -a parts <<< "$VERSION"
+          
+          MAJOR=${parts[0]:-0}
+          MINOR=${parts[1]:-0}
+          PATCH=${parts[2]:-0}
+          
+          # Increment minor version for ArgoCD/transcrypt updates (new features/compatibility)
+          MINOR=$((MINOR + 1))
+          PATCH=0
+          
+          NEXT_VERSION="v${MAJOR}.${MINOR}.${PATCH}"
+          echo "next_version=$NEXT_VERSION" >> $GITHUB_OUTPUT
+          echo "Next version will be: $NEXT_VERSION"
+
+  test:
+    name: test
+    needs: check
+    if: >-
+      !cancelled() && needs.check.result != 'failure' &&
+      (github.event_name != 'pull_request' || needs.check.outputs.next-version != '')
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ github.event.pull_request.merge_commit_sha || (inputs.tag && format('refs/tags/{0}', inputs.tag)) || '' }}
+      force: true
+
+  tag:
+    name: tag
+    needs: [check, test]
+    if: ${{ !cancelled() && needs.test.result == 'success' && needs.check.outputs.next-version != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.create_tag.outputs.version }}
+    steps:
+      - name: Checkout the tested commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0
+
+      - name: Configure Git
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+      
+      - name: Create and push tag
+        id: create_tag
+        run: |
+          NEXT_VERSION="${{ needs.check.outputs.next-version }}"
+          ARGOCD_VERSION="${{ needs.check.outputs.argocd-version }}"
+          TRANSCRYPT_VERSION="${{ needs.check.outputs.transcrypt-version }}"
+          
+          # Create annotated tag
+          git tag -a "$NEXT_VERSION" -m "chore: update dependencies (ArgoCD $ARGOCD_VERSION, transcrypt $TRANSCRYPT_VERSION)
+
+          - ArgoCD base image: $ARGOCD_VERSION
+          - transcrypt: $TRANSCRYPT_VERSION
+          - Automated release via renovate dependency update"
+          
+          # Push tag
+          git push origin "$NEXT_VERSION"
+          
+          echo "✅ Created and pushed tag: $NEXT_VERSION"
+          echo "version=$NEXT_VERSION" >> $GITHUB_OUTPUT
+
+  release:
+    name: release
+    needs: [test, tag]
+    if: >-
+      !cancelled() && needs.test.result == 'success' &&
+      (needs.tag.result == 'success' || (needs.tag.result == 'skipped' && github.event_name != 'pull_request'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+      pull-requests: write
+    env:
+      TAG: ${{ needs.tag.outputs.version || inputs.tag || github.ref_name }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: refs/tags/${{ env.TAG }}
           persist-credentials: false
       
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       
       - name: Extract version from tag
         id: version
-        env:
-          INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
-          if [ -n "$INPUT_TAG" ]; then
-            VERSION="$INPUT_TAG"
-          else
-            VERSION="${GITHUB_REF#refs/tags/}"
-          fi
+          VERSION="$TAG"
           if ! echo "$VERSION" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$'; then
             echo "Invalid release tag: $VERSION" >&2
             exit 1
@@ -64,7 +203,7 @@ jobs:
           echo "Combined Tag: $COMBINED_TAG"
       
       - name: Log in to Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -72,16 +211,16 @@ jobs:
       
       - name: Extract metadata for Docker
         id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
             type=raw,value=${{ steps.version.outputs.VERSION }}
             type=raw,value=${{ steps.version.outputs.COMBINED_TAG }}
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest,enable=${{ github.event_name != 'push' }}
       
       - name: Build Docker image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./docker
           file: ./docker/Dockerfile
@@ -138,7 +277,7 @@ jobs:
       #     severity: 'CRITICAL,HIGH'
       
       - name: Push Docker image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./docker
           file: ./docker/Dockerfile
@@ -150,7 +289,7 @@ jobs:
             PLUGIN_VERSION=${{ steps.version.outputs.VERSION }}
       
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ steps.version.outputs.VERSION }}
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -160,7 +299,8 @@ jobs:
 
       - name: Update version references via PR
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # the bot token, so that checks run on the version reference pull request
+          GH_TOKEN: ${{ secrets.RENOVATE_TOKEN || github.token }}
           VERSION: ${{ steps.version.outputs.VERSION }}
           COMBINED_TAG: ${{ steps.version.outputs.COMBINED_TAG }}
         run: |

@@ -277,7 +277,7 @@ This Dockerfile is built automatically by GitHub Actions:
 - On tag push: Builds and pushes to container registry
 - On PR: Builds for testing only
 
-See [../.github/workflows/release.yaml](../.github/workflows/release.yaml) for details.
+See [../.github/workflows/release.yml](../.github/workflows/release.yml) for details.
 
 ## Additional Resources
 

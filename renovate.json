@@ -31,6 +31,13 @@
       "commitMessagePrefix": "feat(deps):",
       "semanticCommitType": "feat",
       "semanticCommitScope": "deps"
+    },
+    {
+      "description": "Automerge patch updates of actions and shared workflows, only with green checks",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["patch"],
+      "automerge": true,
+      "ignoreTests": false
     }
   ],
   "dockerfile": {
@@ -72,7 +79,7 @@
       "customType": "regex",
       "description": "Update ARGOCD_VERSION in workflows",
       "managerFilePatterns": [
-        "/\\.github/workflows/.+\\.yaml$/"
+        "/\\.github/workflows/.+\\.ya?ml$/"
       ],
       "matchStrings": [
         "ARGOCD_VERSION=(?<currentValue>v\\d+\\.\\d+\\.\\d+)"
